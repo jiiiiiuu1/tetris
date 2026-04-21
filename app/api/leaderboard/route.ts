@@ -11,29 +11,37 @@ export async function GET() {
   const cacheBustUrl = `${SCRIPT_URL}${SCRIPT_URL.includes('?') ? '&' : '?'}v=${Date.now()}`;
   
   try {
+    console.log('Fetching from Google Script:', cacheBustUrl);
     const response = await fetch(cacheBustUrl, {
       method: 'GET',
       headers: {
         'Accept': 'application/json',
       },
-      cache: 'no-store' // 매번 새로운 데이터를 가져오도록 설정
+      cache: 'no-store'
     });
 
     if (!response.ok) {
-      throw new Error('Google Script response was not ok');
+      console.error(`Google Script responded with status: ${response.status}`);
+      const errorText = await response.text();
+      console.error('Response body:', errorText.substring(0, 200));
+      throw new Error(`Google Script response was not ok: ${response.status}`);
     }
 
     const contentType = response.headers.get('content-type');
     if (!contentType || !contentType.includes('application/json')) {
       const text = await response.text();
-      console.error('Google Script returned non-JSON response:', text.substring(0, 100));
-      throw new Error('Google Script did not return JSON. Please check if the script is deployed as "Anyone".');
+      console.error('Google Script returned non-JSON response type:', contentType);
+      console.error('Body snippet:', text.substring(0, 100));
+      throw new Error('Google Script did not return JSON. Please check script permissions.');
     }
 
     const data = await response.json();
     return NextResponse.json(data);
   } catch (error: any) {
-    console.error('Leaderboard Fetch Error:', error.message);
-    return NextResponse.json({ error: error.message || 'Failed to fetch ranking' }, { status: 500 });
+    console.error('Leaderboard Fetch Error Details:', error);
+    return NextResponse.json(
+      { error: error.message || 'Failed to fetch ranking', details: error.toString() },
+      { status: 500 }
+    );
   }
 }

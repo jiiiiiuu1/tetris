@@ -45,7 +45,11 @@ export const useTetris = () => {
     setIsLoadingLeaderboard(true);
     try {
       const response = await fetch('/api/leaderboard');
-      if (!response.ok) throw new Error('Network response was not ok');
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        console.error('Server error fetching leaderboard:', errorData);
+        throw new Error(errorData.error || 'Network response was not ok');
+      }
       const data = await response.json();
       if (Array.isArray(data)) {
         setLeaderboard(data);
