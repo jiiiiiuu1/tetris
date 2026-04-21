@@ -28,6 +28,7 @@ export const useTetris = () => {
   const [isGameOver, setIsGameOver] = useState(false);
   const [isWin, setIsWin] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
+  const [isLoadingLeaderboard, setIsLoadingLeaderboard] = useState(true);
   
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const gameTimeRef = useRef<NodeJS.Timeout | null>(null);
@@ -40,22 +41,41 @@ export const useTetris = () => {
     }
   }, [lines]);
 
+  const fetchLeaderboard = useCallback(async () => {
+    setIsLoadingLeaderboard(true);
+    try {
+      const response = await fetch('/api/leaderboard');
+      if (!response.ok) throw new Error('Network response was not ok');
+      const data = await response.json();
+      if (Array.isArray(data)) {
+        setLeaderboard(data);
+        localStorage.setItem('tetris-leaderboard', JSON.stringify(data));
+      }
+    } catch (error) {
+      console.error("Failed to fetch leaderboard", error);
+      const savedLeaderboard = localStorage.getItem('tetris-leaderboard');
+      if (savedLeaderboard) setLeaderboard(JSON.parse(savedLeaderboard));
+    } finally {
+      setIsLoadingLeaderboard(false);
+    }
+  }, []);
+
   // Load high score and leaderboard
   useEffect(() => {
     const savedScore = localStorage.getItem('tetris-high-score');
     if (savedScore) setHighScore(parseInt(savedScore, 10));
 
-    const savedLeaderboard = localStorage.getItem('tetris-leaderboard');
-    if (savedLeaderboard) setLeaderboard(JSON.parse(savedLeaderboard));
-  }, []);
+    // 앱 시작 시 구글 시트에서 랭킹 불러오기
+    fetchLeaderboard();
+  }, [fetchLeaderboard]);
 
   const saveWinRecord = useCallback((name: string) => {
+    // 로컬 저장은 백업용으로만 유지하고, 실제 데이터는 구글 시트 전송 후 fetch로 갱신합니다.
+    const newRecord = { name, time, formattedTime: formatTime(time) };
     setLeaderboard(prev => {
-      const newRecord = { name, time, formattedTime: formatTime(time) };
       const newLeaderboard = [...prev, newRecord]
         .sort((a, b) => a.time - b.time)
         .slice(0, 3);
-      
       localStorage.setItem('tetris-leaderboard', JSON.stringify(newLeaderboard));
       return newLeaderboard;
     });
@@ -348,18 +368,26 @@ export const useTetris = () => {
     isWin,
     isPaused,
     leaderboard,
+    isLoadingLeaderboard,
     ghostPosition: getGhostPosition(),
     startGame,
     saveWinRecord,
     sendToGoogleSheet: useCallback(async (name: string, finishtime: string) => {
-      const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyrYxZ-iIOyBsJUS3mMZLTLjVtvS3wML9_m0q_lmaG5mzHu2nZp-MYY1ue9yiOijv4A/exec"; 
+      const SCRIPT_URL = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL; 
+      if (!SCRIPT_URL) return;
       try {
         const timestamp = new Date().toLocaleString();
+        // 랭킹 등록
         await fetch(`${SCRIPT_URL}?name=${encodeURIComponent(name)}&finishtime=${encodeURIComponent(finishtime)}&timestamp=${encodeURIComponent(timestamp)}`, { mode: 'no-cors' });
+        
+        // 등록 후 잠시 뒤에 최신 랭킹 다시 불러오기
+        setTimeout(() => {
+          fetchLeaderboard();
+        }, 1500);
       } catch (error) {
         console.error("Failed to send data to Google Sheets", error);
       }
-    }, []),
+    }, [fetchLeaderboard]),
     exitGame,
     togglePause,
   };
